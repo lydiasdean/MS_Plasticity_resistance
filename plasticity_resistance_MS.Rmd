@@ -1,0 +1,1372 @@
+---
+title: "plasticity_resistance_analyses_MS"
+author: "Lydia Dean"
+date: "2025-02-02"
+output: 
+  html_document:
+    toc: true
+    toc_float: true
+    smooth_scroll: true
+    theme: readable
+---
+
+```{r, include=FALSE}
+knitr::opts_chunk$set(class.source="bg-success", class.output="bg-warning") 
+setwd("C:/Users/lydia/OneDrive/Desktop/Research/side projects/lab paper")
+```
+
+# libraries
+```{r, include=FALSE}
+library(dplyr)
+library(doBy)
+library(lme4)
+library(car)
+library(tidyverse)
+library(lmerTest)
+library(DHARMa)
+library(knitr)
+library(emmeans)
+library(multcomp)
+library(partR2)
+library(rsq)
+library(gridExtra)
+library(glmmTMB)
+library(glmmLasso)
+
+```
+
+# Exp. 1 Elevation survey
+
+## Data wrangling 
+*Data uploading & wrangling* 
+- averaged values per the site and survey date (two samples per). 
+(all main effects in analyses are continuous variables)
+```{r include=FALSE}
+hopper_elev_survey <- read_csv("hopper_elev_survey.csv")
+
+
+hopper_elev_survey2 <- hopper_elev_survey %>%
+  group_by(site.name, survey.date) %>%
+  summarize(num.gh = mean(num.gh, na.rm = TRUE),
+            length.tot = mean(length.tot, na.rm = TRUE),
+            length.ave = mean(length.ave, na.rm = TRUE),
+            veg.height = mean(veg.height, na.rm = TRUE),
+            elev = mean(elev, na.rm = TRUE))
+
+
+```
+
+
+### Model - abund vs elev x date + veg height
+```{r echo=TRUE}
+model_hopper4 <- lm(sqrt(num.gh)~elev*survey.date + veg.height, data = hopper_elev_survey2)
+```
+
+
+```{r echo=FALSE}
+par(mfrow=c(1,2))
+shapiro.test(resid(model_hopper4))
+hist(resid(model_hopper4))
+qqnorm(resid(model_hopper4))
+qqline(resid(model_hopper4))
+#normality achieved with this transformation. 
+```
+
+### Table 1. Analysis of Grasshopper abundance by Elevation
+
+```{r echo=FALSE}
+a1<-Anova(model_hopper4, type=3)
+anova_df1 <- as.data.frame(a1)
+kable(anova_df1, digits = 4, caption = "ANOVA Table (type 3)")
+```
+
+### Fig 1a. Hopper vs Elevation 
+```{r echo=FALSE}
+hopper_avg_site <- hopper_elev_survey %>%
+  group_by(site.name) %>%
+  summarize(num.gh = mean(num.gh, na.rm = TRUE),
+            elev = mean(elev, na.rm = TRUE), 
+            .groups = "drop")
+
+ggplot(hopper_avg_site, aes(x = elev, y = num.gh, color = elev)) +
+  geom_point(size = 6) +
+  geom_smooth(
+    method = "lm",
+    color = "black",
+    se = FALSE,
+    linewidth = 1.2) +
+  scale_color_gradient(
+    low = "red",
+    high = "blue") +
+  labs(
+    x = "Elevation (m)",
+    y = "Average Grasshopper Abundance",
+    color = "Elevation (m)") +
+  theme_minimal(base_size = 16) +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(hjust = 0.5, vjust = 0.5, size = 14),
+    axis.text.y = element_text(size = 14),
+    axis.title.x = element_text(size = 16, face = "bold"),
+    axis.title.y = element_text(size = 16, face = "bold"),
+    panel.grid = element_blank(),
+    panel.border = element_blank(),
+    axis.line = element_line(color = "black", linewidth = 1),
+    axis.ticks = element_line(color = "black"))
+```
+
+```{r include=FALSE}
+# main model
+model_hopper4 <- lm(num.gh~elev*survey.date + veg.height , data = hopper_elev_survey2)
+
+# Reduced model without 'elevation'
+model_reduced <- lm(num.gh~survey.date + veg.height , data = hopper_elev_survey2)
+
+# Partial R² for elevation
+rss_reduced <- sum(resid(model_reduced)^2)
+rss_full <- sum(resid(model_hopper4)^2)
+
+partial_r2 <- (rss_reduced - rss_full) / rss_reduced
+```
+
+```{r echo=FALSE}
+partial_r2
+```
+
+
+## Appendix 2 - Analysis of Grasshopper biomass by Elevation
+
+### Model - biomass vs elev x date + veg height
+```{r}
+model_hopper6 <- lm(sqrt(length.tot)~elev*survey.date +veg.height, data = hopper_elev_survey2)
+
+par(mfrow=c(1,2))
+shapiro.test(resid(model_hopper6))
+hist(resid(model_hopper6))
+qqnorm(resid(model_hopper6))
+qqline(resid(model_hopper6))#non-normal, so transforming
+```
+
+### Table A2.1 - biomass vs elev x date + veg height
+```{r echo=FALSE}
+a2<-Anova(model_hopper6, type=3)
+anova_df2 <- as.data.frame(a2)
+kable(anova_df2, digits = 4, caption = "ANOVA Table (type 3)")# Print nicely formatted table
+```
+
+
+### Fig A2.1 Hopper biomass (across survey period) 
+
+```{r echo=FALSE}
+
+hopper_biomass_site <- hopper_elev_survey %>%
+  group_by(survey.date,site.name) %>%
+  summarize(length.tot_mean = mean(length.tot, na.rm = TRUE),
+            elev = mean(elev, na.rm = TRUE), 
+            .groups = "drop")
+
+# Plotting regression lines with gradient color scale for elevation and no title
+ggplot(hopper_biomass_site, aes(x = survey.date, y = length.tot_mean, color = elev)) +
+  geom_point(size = 3) +  # Optionally add points for each data point
+  geom_smooth(method = "lm", aes(group = elev), se = FALSE, size = 1) +  # Regression lines for each elevation
+  labs(
+    x = "Survey Period",
+    y = " Average Grasshopper Biomass",
+    color = "Elevation"
+  ) +
+  theme_minimal(base_size = 14) +
+    theme(
+    axis.title = element_text(face = "bold", size = 18),  # Larger, bold axis labels
+    axis.text = element_text(size = 16),  # Larger axis tick labels
+    panel.border = element_blank(),  # Remove default border
+    axis.line = element_line(color = "black", linewidth = 1),  # Add black x and y axis lines
+    axis.ticks = element_line(color = "black")  # Ensure axis ticks are visible
+  )+
+  scale_color_gradient(low = "blue", high = "red")  # Gradient from blue (low elevation) to red (high elevation)
+
+
+```
+
+
+
+## Appendix 3
+
+### Model - hopper length vs elevation & date
+```{r}
+model_hopper5 <- lm(length.ave~elev*survey.date +veg.height , data = hopper_elev_survey2)
+
+
+par(mfrow=c(1,2))
+shapiro.test(resid(model_hopper5))
+hist(resid(model_hopper5))
+qqnorm(resid(model_hopper5))
+qqline(resid(model_hopper5))#non-normal, so transforming
+
+```
+
+### Table S2. Analysis of Grasshopper length by Elevation
+Length 
+```{r echo=FALSE}
+a3<-Anova(model_hopper5, type=3)
+anova_df3 <- as.data.frame(a3)
+kable(anova_df3, digits = 4, caption = "ANOVA Table (type 3)")# Print nicely formatted table
+```
+
+### Fig S1. Hopper abund vs survey period
+```{r echo=FALSE}
+hopper_abund_site <- hopper_elev_survey %>%
+  group_by(survey.date,site.name) %>%
+  summarize(num.gh_mean = mean(num.gh, na.rm = TRUE),
+            elev = mean(elev, na.rm = TRUE), 
+            .groups = "drop")
+
+# Plotting regression lines with gradient color scale for elevation and no title
+ggplot(hopper_abund_site, aes(x = survey.date, y = num.gh_mean, color = elev)) +
+  geom_point(size = 3) +  # Optionally add points for each data point
+  geom_smooth(method = "lm", aes(group = elev), se = FALSE, size = 1) +  # Regression lines for each elevation
+  labs(
+    x = "Survey Period",
+    y = " Average Grasshopper Abundance",
+    color = "Elevation"
+  ) +
+  theme_minimal(base_size = 14) +
+    theme(
+    axis.title = element_text(face = "bold", size = 18),  # Larger, bold axis labels
+    axis.text = element_text(size = 16),  # Larger axis tick labels
+    panel.border = element_blank(),  # Remove default border
+    axis.line = element_line(color = "black", linewidth = 1),  # Add black x and y axis lines
+    axis.ticks = element_line(color = "black")  # Ensure axis ticks are visible
+  )+
+  scale_color_gradient(low = "blue", high = "red")  # Gradient from blue (low elevation) to red (high elevation)
+
+```
+
+
+## Reviewer ask - quadratic & lack of fit testing
+### Abundance -  Lack of fit testing 
+```{r include=FALSE}
+plot(fitted(model_hopper4), resid(model_hopper4))
+abline(h = 0, lty = 2)
+
+m_lin  <- lm(sqrt(num.gh)~elev*survey.date + veg.height, data = hopper_elev_survey2)
+m_quad <- lm(sqrt(num.gh) ~ elev * survey.date +
+                               I(elev^2) +
+                               veg.height,
+             data = hopper_elev_survey2)
+
+
+anova(m_lin, m_quad)
+
+a1<-anova(m_lin, m_quad)
+anova_df1 <- as.data.frame(a1)
+kable(anova_df1, digits = 4, caption = "ANOVA Table (type 3)")# Print nicely formatted table
+
+AIC(m_lin, m_quad)
+
+par(mfrow=c(1,2))
+shapiro.test(resid(m_quad))
+hist(resid(m_quad))
+qqnorm(resid(m_quad))
+qqline(resid(m_quad))#non-normal, so transforming
+
+summary(m_quad)
+a1<-Anova(m_quad, type=3)
+anova_df1 <- as.data.frame(a1)
+kable(anova_df1, digits = 4, caption = "ANOVA Table (type 3)")# Print nicely formatted table
+
+
+```
+
+### Abundance -  Plotting the quadratic
+```{r include=FALSE}
+
+avg_data <- hopper_elev_survey2 %>%
+  group_by(elev) %>%
+  summarise(mean_num_gh = mean(num.gh, na.rm = TRUE))
+
+newdata <- data.frame(
+  elev = seq(min(hopper_elev_survey2$elev),
+             max(hopper_elev_survey2$elev),
+             length.out = 200),
+  survey.date = mean(hopper_elev_survey2$survey.date),  # fix at mean
+  veg.height = mean(hopper_elev_survey2$veg.height)     # fix at mean
+)
+
+# Predict and back-transform
+newdata$pred <- predict(m_quad, newdata = newdata)
+newdata$pred_orig <- newdata$pred^2
+
+ggplot() +
+  geom_point(data = avg_data, aes(x = elev, y = mean_num_gh),
+             color = "black", size = 2) +       # averaged points
+  geom_line(data = newdata, aes(x = elev, y = pred_orig),
+            color = "blue", size = 1.5) +      # smooth curve
+  labs(x = "Elevation", y = "Number of grasshoppers",
+       title = "") +
+  theme_minimal()
+
+
+# Multiple regression
+model_hopper4 <- lm(num.gh~elev*survey.date + veg.height +I(elev^2), data = hopper_elev_survey2)
+
+# Reduced model without 'elevation'
+model_reduced <- lm(num.gh~survey.date + veg.height +I(elev^2), data = hopper_elev_survey2)
+
+# Partial R² for elevation
+rss_reduced <- sum(resid(model_reduced)^2)
+rss_full <- sum(resid(model_hopper4)^2)
+
+partial_r2 <- (rss_reduced - rss_full) / rss_reduced
+partial_r2
+
+```
+
+
+### Biomass - Lack of fit testing
+```{r include=FALSE}
+plot(fitted(model_hopper6), resid(model_hopper6))
+abline(h = 0, lty = 2)
+
+m_lin  <- lm(sqrt(length.tot)~elev*survey.date + veg.height, data = hopper_elev_survey2)
+m_quad <- lm(sqrt(length.tot) ~ elev * survey.date +
+                               I(elev^2) +
+                               veg.height,
+             data = hopper_elev_survey2)
+
+
+anova(m_lin, m_quad)
+AIC(m_lin, m_quad)
+
+par(mfrow=c(1,2))
+shapiro.test(resid(m_quad))
+hist(resid(m_quad))
+qqnorm(resid(m_quad))
+qqline(resid(m_quad))#non-normal, so transforming
+
+summary(m_quad)
+a1<-Anova(m_quad, type=3)
+anova_df1 <- as.data.frame(a1)
+kable(anova_df1, digits = 4, caption = "ANOVA Table (type 3)")# Print nicely formatted table
+```
+
+
+### Biomass - Plotting the quadratic
+```{r include=FALSE}
+avg_data <- hopper_elev_survey2 %>%
+  group_by(elev) %>%
+  summarise(mean_len_gh = mean(length.tot, na.rm = TRUE))
+
+newdata <- data.frame(
+  elev = seq(min(hopper_elev_survey2$elev),
+             max(hopper_elev_survey2$elev),
+             length.out = 200),
+  survey.date = mean(hopper_elev_survey2$survey.date),  # fix at mean
+  veg.height = mean(hopper_elev_survey2$veg.height)     # fix at mean
+)
+
+# Predict and back-transform
+newdata$pred <- predict(m_quad, newdata = newdata)
+newdata$pred_orig <- newdata$pred^2
+
+ggplot() +
+  geom_point(data = avg_data, aes(x = elev, y = mean_len_gh),
+             color = "black", size = 2) +       # averaged points
+  geom_line(data = newdata, aes(x = elev, y = pred_orig),
+            color = "blue", size = 1.5) +      # smooth curve
+  labs(x = "Elevation", y = "biomass of GH",
+       title = "Quadratic Regression with Mean Observed Points") +
+  theme_minimal()
+```
+
+# Exp. 2 Elevation Feeding Trials
+
+## Data wrangling 
+*Data uploading & wrangling* 
+- models subset data to hour 17 of the bioassay
+- all main and random effects are factors (plant species, GH elev, plant elev, and the random effect of arena), percent herbivory is numeric
+```{r, include=FALSE}
+#Load in data 
+feed2.dat1 <- read_csv("Feeding Trial 2 data - feed2.csv")
+
+feed2.dat1$hours <- as.numeric(feed2.dat1$hours)
+feed2.dat1$plant.species <- factor(feed2.dat1$plant.species)
+feed2.dat1$gh_id <- as.factor(feed2.dat1$gh_id)
+feed2.dat1$gh.elev <- as.factor(feed2.dat1$gh.elev)
+feed2.dat1$plant.elev <- as.factor(feed2.dat1$plant.elev)
+feed2.dat1$percent.herb <- as.numeric(feed2.dat1$percent.herb)
+
+feed2.dat<-feed2.dat1 %>% 
+  rename(plant_species = plant.species) %>% 
+  rename(gh_elev = gh.elev) %>% 
+  rename(plant_elev = plant.elev) %>% 
+  rename(percent_herb = percent.herb)
+
+rm(feed2.dat1)
+```
+
+### Model - Percent herbivory vs main effects no interactions 
+```{r}
+model <- lmer(log(percent_herb+1) ~ plant_species+plant_elev + gh_elev + (1|gh_id), data = feed2.dat, subset = hours == "17")
+
+par(mfrow=c(1,2))
+shapiro.test(resid(model)) # p < 0.05 means non-normal residuals
+hist(resid(model)) # visualize the residuals
+qqnorm(resid(model)) # if normal residuals, should fall along the 1:1 line
+qqline(resid(model)) # add the 1:1 line
+
+```
+
+### Table 2. Analysis of grasshopper herbivory
+```{r, echo=FALSE}
+at<-Anova(model, type = 2)
+anova_df <- as.data.frame(at)
+kable(anova_df, digits = 3, caption = "ANOVA Table (type 2)")# Print nicely formatted table
+```
+
+### Fig 1b. Plant elevation main effect
+```{r echo=FALSE}
+
+lsmeans1_plant_elev <- emmeans(model, ~ plant_elev, type = "response")
+lsmeans1_plant_elev_df <- as.data.frame(lsmeans1_plant_elev)
+
+y_max <- max(lsmeans1_plant_elev_df$response + lsmeans1_plant_elev_df$SE)
+
+
+ggplot(lsmeans1_plant_elev_df, aes(x = plant_elev, y = response)) +
+  geom_col(fill = "#BFD8B8",position = position_dodge(), color = "black") +
+  geom_errorbar(aes(ymin = response - SE, ymax = response + SE), 
+                width = 0.2, position = position_dodge(0.9)) +  
+  labs( x = "Source Plant Elevation (m)", y = "Leaf Disk Area Consumed (%)")+
+  theme_minimal(base_size = 16) +  
+  theme(
+    axis.text.x = element_text(hjust = 0.5, vjust = 0.5, size = 14),  
+    axis.text.y = element_text(size = 14),  
+    axis.title.x = element_text(size = 16, face = "bold"),  
+    axis.title.y = element_text(size = 16, face = "bold"),  
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_blank(),  
+    axis.line = element_line(color = "black", linewidth = 1),  # Add black x and y axis lines
+    legend.position = "none"  # Remove legend
+  )+
+  scale_x_discrete(labels = c("L" = "Low (2872) ",
+                              "H" = "High (3360) "), 
+                   limits = c("L","H"))+
+  geom_text( #remove this to get rid of the astericks
+  aes(x = 1.5, y = y_max + 0.3, label = "*"),
+  inherit.aes = FALSE,
+  size = 8)+
+  scale_y_continuous(labels = scales::number_format(accuracy = 0.1))
+
+```
+
+# descriptive means for legned
+```{r}
+lsmeans1_plant_elev_df$response
+lsmeans1_plant_elev_df$SE
+```
+
+## Appendix 3
+
+### Model - Percent herbivory with three way interaction
+```{r eval=FALSE, include=FALSE}
+model.lasso <- glmmLasso(fix = log(percent_herb+1) ~ as.factor(plant_species) +as.factor(plant_elev) + as.factor(gh_elev) ,
+  rnd = list(Plot = ~1, Plant.ID = ~1), data = dat_sub, family = beta_family(), lambda = 10)
+
+summary(GNA.lasso)
+
+modely <- glmmTMB(
+  prop_herb ~ plant_species*plant_elev * gh_elev + (1 | gh_id),
+  data = dat_sub,
+  family = beta_family()
+)
+```
+
+
+```{r}
+model <- lmer(log(percent_herb+1) ~ plant_species*plant_elev*gh_elev +(1|gh_id), data = feed2.dat, subset = hours == "17")
+
+
+par(mfrow=c(1,2))
+shapiro.test(resid(model)) # p < 0.05 means non-normal residuals
+hist(resid(model)) # visualize the residuals
+qqnorm(resid(model)) # if normal residuals, should fall along the 1:1 line
+qqline(resid(model)) # add the 1:1 line
+```
+
+
+### Model - Percent herbivory with two way interaction
+```{r}
+model1 <- lmer(log(percent_herb+1) ~ plant_species*plant_elev + plant_elev*gh_elev +  gh_elev*plant_species+ (1|gh_id), data = feed2.dat, subset = hours == "17")
+
+par(mfrow=c(1,2))
+shapiro.test(resid(model)) # p < 0.05 means non-normal residuals
+hist(resid(model)) # visualize the residuals
+qqnorm(resid(model)) # if normal residuals, should fall along the 1:1 line
+qqline(resid(model)) # add the 1:1 line
+
+```
+
+### Table S3. Percent herbivory with three way interaction
+```{r, echo=FALSE}
+at<-Anova(model, type = 2)
+anova_df <- as.data.frame(at)
+kable(anova_df, digits = 3, caption = "ANOVA Table (type 2)")# Print nicely formatted table
+```
+### Table S4. Percent herbivory with two way interaction
+```{r, echo=FALSE}
+at<-Anova(model1, type = 2)
+anova_df <- as.data.frame(at)
+kable(anova_df, digits = 3, caption = "ANOVA Table (type 2)")# Print nicely formatted table
+```
+
+
+### Fig S2. plant elev v herbivory 
+```{r echo=FALSE}
+feed2.22.plant_elev.summary <-feed2.dat %>%  
+  filter(hours=="17") 
+
+
+ggplot(feed2.22.plant_elev.summary, aes(x = plant_elev, y = percent_herb)) +
+    labs( x = "Source Plant Elevation (m)", y = "Leaf Disk Area Consumed (%)")+
+  geom_violin(fill = "#BFD8B8", color = "black", alpha = 0.5, trim = FALSE) +  # violin shape
+  geom_boxplot(width = 0.1, fill = "white", color = "black", outlier.shape = NA) +  # boxplot inside violin
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "red") + # mean point
+  theme_minimal(base_size = 16) +  
+  theme(
+    axis.text.x = element_text(hjust = 0.5, vjust = 0.5, size = 14),  
+    axis.text.y = element_text(size = 14),  
+    axis.title.x = element_text(size = 16, face = "bold"),  
+    axis.title.y = element_text(size = 16, face = "bold"),  
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_blank(),  
+    axis.line = element_line(color = "black", linewidth = 1),  
+    legend.position = "none"  
+  ) +
+  scale_x_discrete(labels = c("L" = "Low (2872) ",
+                              "H" = "High (3360) "), 
+                   limits = c("L","H"))+
+  coord_cartesian(ylim = c(-15, 110))   # bound y-axis from 0 to 100
+
+
+
+feed2.22.plant_elev.summary %>%
+  group_by(plant_elev) %>%
+  summarize(
+    mean_percent = mean(percent_herb, na.rm = TRUE),
+    median_percent = median(percent_herb, na.rm = TRUE),
+    sd_percent = sd(percent_herb, na.rm = TRUE),
+    n = n()
+  )
+```
+
+
+### Fig S3. Grasshopper elevation main effect
+
+```{r}
+feed2.22.plant_elev.summary <-feed2.dat %>%  
+  filter(hours=="17") 
+
+ggplot(feed2.22.plant_elev.summary, aes(x = gh_elev, y = percent_herb)) +
+    labs( x = "Source Grasshopper Elevation (m)", y = "Leaf Disk Area Consumed (%)")+
+  geom_violin(fill = "#BFD8B8", color = "black", alpha = 0.5, trim = FALSE) +  # violin shape
+  geom_boxplot(width = 0.1, fill = "white", color = "black", outlier.shape = NA) +  # boxplot inside violin
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "red") + # mean point
+  theme_minimal(base_size = 16) +  
+  theme(
+    axis.text.x = element_text(hjust = 0.5, vjust = 0.5, size = 14),  
+    axis.text.y = element_text(size = 14),  
+    axis.title.x = element_text(size = 16, face = "bold"),  
+    axis.title.y = element_text(size = 16, face = "bold"),  
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_blank(),  
+    axis.line = element_line(color = "black", linewidth = 1),  
+    legend.position = "none"  
+  ) +
+  scale_x_discrete(labels = c("L" = "Low (2872) ",
+                              "H" = "High (3360) "), 
+                   limits = c("L","H"))+
+  coord_cartesian(ylim = c(-15, 110))   # bound y-axis from 0 to 100
+
+
+feed2.22.plant_elev.summary %>%
+  group_by(gh_elev) %>%
+  summarize(
+    mean_percent = mean(percent_herb, na.rm = TRUE),
+    median_percent = median(percent_herb, na.rm = TRUE),
+    sd_percent = sd(percent_herb, na.rm = TRUE),
+    n = n()
+  )
+```
+
+
+### Fig S4. Species main effect
+
+```{r}
+
+emm <- emmeans(
+  model,
+  ~ plant_species,
+  type = "response"
+)
+
+cld_out <- cld(
+  emm,
+  alpha = 0.05,
+  Letters = letters,
+  adjust = "sidak"
+)%>%
+  dplyr::select(plant_species, .group)
+
+cld_out$.group <- gsub(" ", "", cld_out$.group)
+
+label_df <- feed2.22.plant_elev.summary %>%
+  group_by(plant_species) %>%
+  summarise(
+    y = max(percent_herb, na.rm = TRUE) + 5
+  ) %>%
+  left_join(cld_out, by = "plant_species")
+
+
+
+feed2.22.plant_elev.summary <-feed2.dat %>%  
+  filter(hours=="17") 
+
+ggplot(feed2.22.plant_elev.summary, aes(x = plant_species, y = percent_herb)) +
+  labs(x = "", y = "Leaf Disk Area Consumed (%)") +
+  geom_violin(fill = "#966e83", color = "black", alpha = 0.5, trim = FALSE) +
+  geom_boxplot(width = 0.1, fill = "white", color = "black", outlier.shape = NA) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "red") +
+  geom_text(
+    data = label_df,
+      aes(x = plant_species, y = 130, label = .group),
+    inherit.aes = FALSE,
+    size = 5
+  ) +
+  theme_minimal(base_size = 16) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 0.5, vjust = 0.5, size = 14),
+    axis.text.y = element_text(size = 14),
+    axis.title.x = element_text(size = 16, face = "bold"),
+    axis.title.y = element_text(size = 16, face = "bold"),
+    panel.grid = element_blank(),
+    axis.line = element_line(color = "black", linewidth = 1),
+    legend.position = "none"
+  ) +
+  scale_x_discrete(labels = c(
+    "D" = "D. nuttallianum",
+    "E" = "E. speciosus",
+    "F" = "F. virginiana",
+    "H" = "H. quinquenervis",
+    "P" = "P. pulcherrima"
+  ))
+
+feed2.22.plant_elev.summary %>%
+  group_by(plant_species) %>%
+  summarize(
+    mean_percent = mean(percent_herb, na.rm = TRUE),
+    median_percent = median(percent_herb, na.rm = TRUE),
+    sd_percent = sd(percent_herb, na.rm = TRUE),
+    n = n()
+  )
+```
+
+
+# Exp. 3 Climate Manipulation Feeding Trials
+## Data wrangling
+*Data uploading & wrangling* 
+```{r, include=FALSE}
+#load in data
+GNA.data1 <- read.csv(file="GNA.data.csv", header=TRUE, sep=",", na.strings = "NA")
+Melt.data <- read.csv(file="GNA.melt.data.csv", header=TRUE, sep=",", na.strings = "NA")
+GNA.survive.data1 <- read.csv(file="GNA.survive.data.csv", header=TRUE, sep=",", na.strings = "NA")
+
+
+#----------------------------------------------------------------------------------------------------------
+#wrangle the mass data - convert the df into one row per alive caterpillar and their weight. 
+
+GNA.weights1 <- GNA.data1 %>%
+  pivot_longer(starts_with("m"), names_to = "m_col", values_to = "Mass") %>% #expands the rows by column and mass
+  dplyr::select(-flag, -m_col) %>%
+  na.omit() %>% 
+  mutate(food = ifelse(food == "" | is.na(food), "Y", food)) %>% #converts the blanks into yes <- yes means that they consumed all the food 
+  left_join(Melt.data)
+
+#----------------------------------------------------------------------------------------------------------
+#wrangle the survival data - convert the data into repeated measure df, where the dead caterpillars get their own row and the info is auto populated into it. 
+
+GNA.survive.binary1 <- GNA.survive.data1 %>% 
+  na.omit() %>% 
+  left_join(Melt.data) %>% 
+  uncount(Survive) %>% #this creates rows based on survive, if 2, then two rows are made. Issue- gets rid of zeros, aka when no caterpillars survived. to fix this ->
+    bind_rows(GNA.survive.data1 %>%
+      filter(Survive == 0)) %>% #this adds back in the zeros since they get one row anyway. 
+  group_by(Plant.ID) %>% 
+  mutate(Caterpillar = row_number()) %>% #this numbers the caterpillars alive per plant (aka cat #1, #2) This is important because now we can tell R to create rows per plant to make sure there's 5 rows per plant (aka fill in the dead)
+  complete(Caterpillar = min(1):max(5), fill = list()) %>% #this fills in the dead 
+  mutate(Survival_binary = case_when(is.na(Species) ~ "0", TRUE ~ "1" )) %>% #this codes alive to the rows that already existed. this issue is that this codes the dead row as alive because there is data there 
+  mutate(Survive = coalesce(Survive, 1)) %>% #so, to code the rows we generated as dead, set the NA's as 1 to isolate the zeros (the dead ones).
+  mutate(Survival_binary = if_else(Survive == "0", "0", coalesce(Survival_binary, Survival_binary))) %>% #then this sets those zeros we isolated as dead in the binary column
+  fill(Plot, Snow, Melt, Temp, Species, .direction = "down") %>% #this merges the meta data to the columns 
+  ungroup()
+
+#----------------------------------------------------------------------------------------------------------
+#fixes the treatment names
+
+GNA.survive <- GNA.survive.data1 %>% 
+  mutate(Survival_prob = Survive/5) %>% 
+  na.omit() %>% 
+  mutate(Temp = replace(Temp, Temp == "C", "Temp_C")) %>% 
+  mutate(Temp = replace(Temp, Temp == "W", "Temp_W")) %>% 
+  mutate(Snow = replace(Snow, Snow == "C", "Snow_C")) %>% 
+  mutate(Snow = replace(Snow, Snow == "M", "Snow_M")) %>%
+  left_join(Melt.data)
+GNA.survive$treatment <- paste(GNA.survive$Snow, GNA.survive$Temp, sep = "-")
+
+GNA.weights <- GNA.weights1 %>% 
+  mutate(Temp = replace(Temp, Temp == "C", "Temp_C")) %>% 
+  mutate(Temp = replace(Temp, Temp == "W", "Temp_W")) %>% 
+  mutate(Snow = replace(Snow, Snow == "C", "Snow_C")) %>% 
+  mutate(Snow = replace(Snow, Snow == "M", "Snow_M")) 
+GNA.weights$treatment <- paste(GNA.weights$Snow, GNA.weights$Temp, sep = "-")
+
+GNA.survive.binary <- GNA.survive.binary1 %>% 
+  mutate(Temp = replace(Temp, Temp == "C", "Temp_C")) %>% 
+  mutate(Temp = replace(Temp, Temp == "W", "Temp_W")) %>% 
+  mutate(Snow = replace(Snow, Snow == "C", "Snow_C")) %>% 
+  mutate(Snow = replace(Snow, Snow == "M", "Snow_M")) 
+GNA.survive.binary$treatment <- paste(GNA.survive.binary$Snow, GNA.survive.binary$Temp, sep = "-")
+
+#----------------------------------------------------------------------------------------------------------
+#fix the column types 
+
+GNA.survive$Plot<-as.factor(GNA.survive$Plot)
+GNA.survive$Snow<-as.factor(GNA.survive$Snow)
+GNA.survive$Temp<-as.factor(GNA.survive$Temp)
+GNA.survive$Species<-as.factor(GNA.survive$Species)
+GNA.survive$Plant.ID<-as.factor(GNA.survive$Plant.ID)
+GNA.survive$Survive<-as.numeric(GNA.survive$Survive)
+GNA.survive$Survival_prob<-as.numeric(GNA.survive$Survival_prob)
+GNA.survive$Melt<-as.numeric(GNA.survive$Melt)
+GNA.survive$treatment<-as.factor(GNA.survive$treatment)
+
+GNA.survive.binary$Plant.ID<-as.factor(GNA.survive.binary$Plant.ID)
+GNA.survive.binary$Caterpillar<-as.character(GNA.survive.binary$Caterpillar)
+GNA.survive.binary$Plot<-as.factor(GNA.survive.binary$Plot)
+GNA.survive.binary$Snow<-as.factor(GNA.survive.binary$Snow)
+GNA.survive.binary$Temp<-as.factor(GNA.survive.binary$Temp)
+GNA.survive.binary$Species<-as.factor(GNA.survive.binary$Species)
+GNA.survive.binary$Melt<-as.numeric(GNA.survive.binary$Melt)
+GNA.survive.binary$Survive<-as.numeric(GNA.survive.binary$Survive)
+GNA.survive.binary$Survival_binary<-as.numeric(GNA.survive.binary$Survival_binary)
+GNA.survive.binary$treatment<-as.factor(GNA.survive.binary$treatment)
+
+GNA.weights$Plot<-as.factor(GNA.weights$Plot)
+GNA.weights$Snow<-as.factor(GNA.weights$Snow)
+GNA.weights$Temp<-as.factor(GNA.weights$Temp)
+GNA.weights$Species<-as.factor(GNA.weights$Species)
+GNA.weights$Plant.ID<-as.factor(GNA.weights$Plant.ID)
+GNA.weights$food<-as.character(GNA.weights$food)
+GNA.weights$Mass<-as.numeric(GNA.weights$Mass)
+GNA.weights$treatment<-as.factor(GNA.weights$treatment)
+
+rm(GNA.data1)
+rm(Melt.data)
+rm(GNA.survive.data1)
+rm(GNA.weights1)
+rm(GNA.survive.binary1)
+```
+
+
+### Model - Mass with main effects (no interactions)
+
+```{r}
+GNA.model1 <- lmer(
+  log(Mass + 1) ~ Snow + Temp + Species +
+    (1 | Snow:Plot) + (1 | Plant.ID),
+  data = GNA.weights
+)
+
+
+par(mfrow=c(1,2))
+shapiro.test(resid(GNA.model_log))
+hist(resid(GNA.model_log))
+qqnorm(resid(GNA.model_log))
+qqline(resid(GNA.model_log))#non-normal, so transforming
+```
+
+### Table 3. Effects of early snowmelt and warming on S. exigua mass 
+
+```{r}
+at_log <- Anova(GNA.model1, test.statistic = "F", type = 2)
+anova_log <- as.data.frame(at_log)
+
+kable(anova_log, digits = 4,
+      caption = "Type II ANOVA – log(Mass + 1)")
+
+
+
+```
+
+
+
+
+
+
+### Fig 1c. warming Treatment vs Mass 
+```{r,echo=FALSE}
+
+
+
+GNA.model_log <- lmer(
+  log(Mass + 1) ~ Snow + Temp + Species +
+    (1 | Snow:Plot) + (1 | Plant.ID),
+  data = GNA.weights
+)
+
+
+lsmeans1_temp <- emmeans(GNA.model_log, ~ Temp)
+lsmeans1_temp_df <- as.data.frame(lsmeans1_temp)
+
+
+
+lsmeans1_temp <- emmeans(
+  GNA.model_log,
+  ~ Temp,
+  type = "response"
+)
+
+lsmeans1_temp_df <- as.data.frame(lsmeans1_temp)
+
+
+
+lsmeans1_temp_df$Temp <- factor(lsmeans1_temp_df$Temp, levels = c("Temp_W", "Temp_C"))
+
+y_max <- max(lsmeans1_temp_df$response + lsmeans1_temp_df$SE)
+
+
+ggplot(lsmeans1_temp_df, aes(x = Temp, y = response)) +
+  geom_col(fill = "#BFD8B8",position = position_dodge(), color = "black") +
+  geom_errorbar(aes(ymin = response - SE, ymax = response + SE), 
+                width = 0.2, position = position_dodge(0.9)) +  
+  labs(x = "", 
+       y = "S. exigua Larval Mass (mg)" ) +
+  theme_minimal(base_size = 16) +  
+  theme(
+    axis.text.x = element_text(hjust = 0.5, vjust = 0.5, size = 14),  
+    axis.text.y = element_text(size = 14),  
+    axis.title.x = element_text(size = 16, face = "bold"),  
+    axis.title.y = element_text(size = 16, face = "bold"),  
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_blank(),  
+    axis.line = element_line(color = "black", linewidth = 1),  # Add black x and y axis lines
+    legend.position = "none"  # Remove legend
+  ) +
+  scale_x_discrete(labels = c("Temp_C" = "Control (3000)",
+                              "Temp_W" = "Warming (Simulated 2,230)"))+
+  geom_text( #remove this to get rid of the astericks
+  aes(x = 1.5, y = y_max + 0.3, label = "*"),
+  inherit.aes = FALSE,
+  size = 8)+
+  scale_y_continuous(labels = scales::number_format(accuracy = 0.1))
+
+```
+
+
+### Fig 1d. snow Treatment vs Mass 
+```{r,echo=FALSE}
+GNA.model_log <- lmer(
+  log(Mass + 1) ~ Snow + Temp + Species +
+    (1 | Snow:Plot) + (1 | Plant.ID),
+  data = GNA.weights
+)
+
+
+lsmeans1_snow <- emmeans(GNA.model_log, ~ Snow)
+lsmeans1_snow_df <- as.data.frame(lsmeans1_snow)
+
+
+lsmeans1_snow <- emmeans(
+  GNA.model_log,
+  ~ Snow,
+  type = "response"
+)
+
+lsmeans1_snow_df <- as.data.frame(lsmeans1_snow)
+
+lsmeans1_snow_df$Snow <- factor(lsmeans1_snow_df$Snow, levels = c("Snow_M", "Snow_C"))
+
+y_max <- max(lsmeans1_snow_df$response + lsmeans1_snow_df$SE)
+
+
+
+ggplot(lsmeans1_snow_df, aes(x = Snow, y = response)) +
+  geom_col(fill = "#BFD8B8",position = position_dodge(), color = "black") +
+  geom_errorbar(aes(ymin = response - SE, ymax = response + SE), 
+                width = 0.2, position = position_dodge(0.9)) +  
+  labs(x = "Treatment (m)", 
+       y = "S. exigua Larval Mass (mg)") +
+  theme_minimal(base_size = 16) +  
+  theme(
+    axis.text.x = element_text(hjust = 0.5, vjust = 0.5, size = 14),  
+    axis.text.y = element_text(size = 14),  
+    axis.title.x = element_text(size = 16, face = "bold"),  
+    axis.title.y = element_text(size = 16, face = "bold"),  
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_blank(),  
+    axis.line = element_line(color = "black", linewidth = 1),  # Add black x and y axis lines
+    legend.position = "none"  # Remove legend
+  ) +
+  scale_x_discrete(labels = c("Snow_M" = "Snowmelt (Simulated 2,686)", "Snow_C" = "Control (3000)"))+
+  geom_text( #remove this to get rid of the astericks
+  aes(x = 1.5, y = y_max + 0.3, label = "*"),
+  inherit.aes = FALSE,
+  size = 8)+
+  scale_y_continuous(labels = scales::number_format(accuracy = 0.1))
+```
+
+
+
+### Descriptive information
+
+
+
+#### (mass) Absolute differences in treatments
+```{r,echo=FALSE}
+control <- lsmeans1_temp_df$response[lsmeans1_temp_df$Temp == "Temp_C"]
+warm <- lsmeans1_temp_df$response[lsmeans1_temp_df$Temp == "Temp_W"]
+
+# Absolute decrease (in mg)
+abs_decrease <- control - warm
+
+# Percent decrease
+percent_decreasetemp <- (abs_decrease / control) * 100
+
+
+percent_decreasetemp <- (control - warm) / control * 100
+
+
+
+# SE (emmeans way)
+emm <- emmeans(GNA.model_log, ~ Temp)
+ratio <- contrast(emm, method = "pairwise", type = "response")
+ratio_df <- as.data.frame(ratio)
+
+SE_percent <- ratio_df$SE * 100
+
+
+
+
+
+control <- lsmeans1_snow_df$response[lsmeans1_snow_df$Snow == "Snow_C"]
+snow <- lsmeans1_snow_df$response[lsmeans1_snow_df$Snow == "Snow_M"]
+
+# Absolute decrease (in mg)
+abs_decrease <- control - snow
+
+# Percent decrease
+percent_decreasesnow <- (abs_decrease / control) * 100
+
+
+
+
+
+
+
+percent_decreasetemp <- (control - snow) / control * 100
+
+
+# SE (emmeans way)
+emm <- emmeans(GNA.model_log, ~ Snow)
+ratio <- contrast(emm, method = "pairwise", type = "response")
+ratio_df <- as.data.frame(ratio)
+
+SE_percent <- ratio_df$SE * 100
+
+
+
+```
+
+percent decrease from warming
+```{r echo=FALSE}
+percent_decreasetemp
+```
+percent decrease from snowmelt
+```{r echo=FALSE}
+percent_decreasesnow
+```
+
+
+#### (mass) Fold change among the species
+```{r,echo=FALSE,warning=FALSE, message=FALSE, fig.height=10}
+lsmeans1_Species <- emmeans(GNA.model1, ~  Species, type="response")
+lsmeans1_Species_df <- as.data.frame(lsmeans1_Species)
+
+max_response <- max(lsmeans1_Species_df$response, na.rm = TRUE)
+min_response <- min(lsmeans1_Species_df$response, na.rm = TRUE)
+
+fold_change <- max_response / min_response
+
+
+```
+```{r echo=FALSE}
+fold_change
+```
+
+
+
+
+
+## Appendix 3
+
+### Model - Mass with 3 way interactions
+
+```{r}
+GNA.model5 <- lmer(
+  log(Mass + 1) ~ Snow*Temp*Species +
+    (1 | Snow:Plot) + (1 | Plant.ID),
+  data = GNA.weights
+)
+
+
+
+par(mfrow=c(1,2))
+shapiro.test(resid(GNA.model5))
+hist(resid(GNA.model5))
+qqnorm(resid(GNA.model5))
+qqline(resid(GNA.model5))#non-normal, so transforming
+
+```
+
+
+### Model - Mass with 2 way interactions
+```{r}
+GNA.model6 <- lmer(log(Mass + 1)~ Snow+Temp+Species + Species*Temp + Species*Snow+ Snow*Temp+ (1|Plot) + (1|Plant.ID), 
+                   data = GNA.weights)
+
+par(mfrow=c(1,2))
+shapiro.test(resid(GNA.model5))
+hist(resid(GNA.model5))
+qqnorm(resid(GNA.model5))
+qqline(resid(GNA.model5))#non-normal, so transforming
+```
+### Model - Survival (binary) with 3 way interaction
+```{r }
+GNA.model2 <- glmer(Survival_binary ~  Snow * Temp * Species +(1|Plant.ID) + (1|Plot) , 
+                    data = GNA.survive.binary, 
+                    family = binomial(link = "logit"))
+summary(GNA.model2)
+
+res <- simulateResiduals(GNA.model2)
+plot(res)#this cheks the scaled residuals with the fitted, looking for a strong deviation
+overdispersion_test <- sum(residuals(GNA.model2, type = "pearson")^2) / df.residual(GNA.model2) #this checkes for overdispersion (meaning that there's a high amount of variance for a binomial mode) Values >> 1 suggest overdispersion
+
+```
+
+### Table S5. Effects of early snowmelt, warming, species, and their three-way interactions on S. exigua mass
+```{r, echo=FALSE}
+at<-Anova(GNA.model5, test.statistic = "F", type = 3)
+anova_df <- as.data.frame(at)
+kable(anova_df, digits = 3, caption = "ANOVA Table (type 3)")# Print nicely formatted table
+
+```
+
+### Table S6. Effects of early snowmelt, warming, species, and their two-way interactions on S. exigua mass
+```{r, echo=FALSE}
+at<-Anova(GNA.model6, test.statistic = "F", type = 3)
+anova_df <- as.data.frame(at)
+kable(anova_df, digits = 3, caption = "ANOVA Table (type 3)")# Print nicely formatted table
+```
+
+### Table S7. Effects of early snowmelt and warming on S. exigua survival
+```{r echo=FALSE}
+at<-Anova(GNA.model2, test.statistic = "Chisq", type = 3)
+anova_df <- as.data.frame(at)
+kable(anova_df, digits = 4, caption = "ANOVA Table (type 3)")# Print nicely formatted table
+```
+
+
+### Fig S5. warming Treatment vs Mass 
+```{r,echo=FALSE}
+GNA.weights$Temp <- factor(GNA.weights$Temp, levels = c("Temp_W", "Temp_C"))
+
+
+ggplot(GNA.weights, aes(x = Temp, y = Mass)) +
+  geom_violin(fill = "#BFD8B8", color = "black", alpha = 0.5, trim = FALSE) +  # violin shape
+  geom_boxplot(width = 0.1, fill = "white", color = "black", outlier.shape = NA) +  # boxplot inside violin
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "red") + # mean point
+  labs(x = "", 
+       y = "S. exigua Larval Mass (mg)") +
+  theme_minimal(base_size = 16) +  
+  theme(
+    axis.text.x = element_text(hjust = 0.5, vjust = 0.5, size = 14),  
+    axis.text.y = element_text(size = 14),  
+    axis.title.x = element_text(size = 16, face = "bold"),  
+    axis.title.y = element_text(size = 16, face = "bold"),  
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_blank(),  
+    axis.line = element_line(color = "black", linewidth = 1),  
+    legend.position = "none"  
+  ) +
+  scale_x_discrete(labels = c(
+    "Temp_C" = "Control (3000)",
+    "Temp_W" = "Warming (Simulated 2,230)"
+  ))
+
+GNA.weights %>%
+  group_by(Temp) %>%
+  summarize(
+    mean_percent = mean(Mass, na.rm = TRUE),
+    median_percent = median(Mass, na.rm = TRUE),
+    sd_percent = sd(Mass, na.rm = TRUE),
+    n = n()
+  )
+
+```
+### Fig S6. snowmelt Treatment vs Mass 
+```{r,echo=FALSE}
+
+GNA.weights$Snow <- factor(GNA.weights$Snow, levels = c("Snow_M", "Snow_C"))
+
+
+ggplot(GNA.weights, aes(x = Snow, y = Mass)) +
+  geom_violin(fill = "#BFD8B8", color = "black", alpha = 0.5, trim = FALSE) +  # violin shape
+  geom_boxplot(width = 0.1, fill = "white", color = "black", outlier.shape = NA) +  # boxplot inside violin
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "red") + # mean point
+  labs(x = "", 
+       y = "S. exigua Larval Mass (mg)") +
+  theme_minimal(base_size = 16) +  
+  theme(
+    axis.text.x = element_text(hjust = 0.5, vjust = 0.5, size = 14),  
+    axis.text.y = element_text(size = 14),  
+    axis.title.x = element_text(size = 16, face = "bold"),  
+    axis.title.y = element_text(size = 16, face = "bold"),  
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_blank(),  
+    axis.line = element_line(color = "black", linewidth = 1),  
+    legend.position = "none"  
+  ) +
+  scale_x_discrete(labels = c("Snow_M" = "Snowmelt (Simulated 2,686)", "Snow_C" = "Control (3000)"))
+
+GNA.weights %>%
+  group_by(Snow) %>%
+  summarize(
+    mean_percent = mean(Mass, na.rm = TRUE),
+    median_percent = median(Mass, na.rm = TRUE),
+    sd_percent = sd(Mass, na.rm = TRUE),
+    n = n()
+  )
+
+```
+
+
+### Fig S7. gain across species
+
+```{r,echo=FALSE,warning=FALSE, message=FALSE}
+
+GNA.model_log <- lmer(
+  log(Mass + 1) ~ Snow + Temp + Species +
+    (1 | Snow:Plot) + (1 | Plant.ID),
+  data = GNA.weights
+)
+
+
+emm <- emmeans(
+  GNA.model_log,
+  ~ Species,
+  type = "response"
+)
+
+cld_out <- cld(
+  emm,
+  alpha = 0.05,
+  Letters = letters,
+  adjust = "tukey"
+)%>%
+  dplyr::select(Species, .group)
+
+cld_out$.group <- gsub(" ", "", cld_out$.group)
+
+label_df <- GNA.weights %>%
+  group_by(Species) %>%
+  summarise(
+    y = max(Mass, na.rm = TRUE) + 5
+  ) %>%
+  left_join(cld_out, by = "Species")
+
+
+
+
+ggplot(GNA.weights, aes(x = Species, y = Mass)) +
+geom_violin(
+  width = 1.5,          # default is ~0.8
+  trim = FALSE,
+  alpha = 0.6,
+  color = "black",
+  position = position_dodge(width = 0.9),
+  fill = "#966e83"
+)+geom_text(
+    data = label_df,
+    aes(x = Species, y = 90, label = .group),
+    inherit.aes = FALSE,
+    size = 5
+  )+
+  geom_boxplot(width = 0.1, fill = "white", color = "black", outlier.shape = NA) +  # boxplot inside violin
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3, color = "red") + # mean point
+  labs(x = "", 
+      y = "S. exigua Larval Mass (mg)") +
+  theme_minimal(base_size = 16) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 12),  
+    axis.text.y = element_text(size = 14),  
+    axis.title.x = element_text(size = 16, face = "bold"),  
+    axis.title.y = element_text(size = 16, face = "bold"),  
+    strip.text = element_text(size = 14, face = "bold"),  # Facet labels
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_blank(),  
+    axis.line = element_line(color = "black"),
+    legend.position = "none" 
+  )+
+  scale_x_discrete(labels = c(    "Achillea" = "A. millefolium",
+    "Dephinium" = "D. barbeyi",
+    "Dugaldia" = "D. hoopesii",
+    "Erigeron" = "E. coulteri",
+    "Frageria" = "F. virginiana",
+    "Galium" = "G. boreale",
+    "Grass" = "Poaceae sp.",
+    "Lathyrus" = "L. laetivirens",
+    "Potentilla" = "P. gracilis",
+    "Pseudocymopsos" = "P. montanus",
+    "Senecio" = "S. serra",
+    "Teraxicum" = "T. officinale",
+    "ValerianaF" = "V. edulis (F)",
+    "ValerianaM" = "V. edulis (M)"))+
+  coord_cartesian(ylim = c(-5, 90)) 
+
+
+GNA.weights %>%
+  group_by(Species) %>%
+  summarize(
+    mean_percent = mean(Mass, na.rm = TRUE),
+    median_percent = median(Mass, na.rm = TRUE),
+    sd_percent = sd(Mass, na.rm = TRUE),
+    n = n()
+  )
+
+test<- GNA.weights %>%
+  group_by( Species, 
+            ) %>%
+  dplyr::filter(!duplicated(Plant.ID)) 
+
+test1<- test %>% 
+    group_by( Species, 
+            ) %>%
+  summarize(
+    n = n()
+  )
+
+```
+
+
+### Fig S8. Species specific response to the snow treatment
+
+```{r,echo=FALSE}
+
+
+
+lsmeans1_Species2 <- emmeans(GNA.model2, ~  Snow| Species, type="response")
+
+lsmeans1_interact_df2 <- as.data.frame(lsmeans1_Species2)
+# Pairwise contrasts: Compare Snow levels within each species
+snow_contrasts <- contrast(lsmeans1_Species2, method = "pairwise")
+# View the results
+summary(snow_contrasts, infer = TRUE)
+
+snow_contrasts_df <- as.data.frame(snow_contrasts)
+
+lsmeans1_Species <- emmeans(GNA.model2, ~  Species*Snow, type="response")
+lsmeans1_Species_df2 <- as.data.frame(lsmeans1_Species)
+
+
+# Optionally filter for significant contrasts
+sig_contrasts <- snow_contrasts_df %>%
+  filter(p.value < 0.05)
+
+# Merge with plotting data to get y-max per Species
+y_positions <- lsmeans1_Species_df2 %>%
+  group_by(Species) %>%
+  summarise(y_pos = max(prob + SE) + 0.15)  # slightly above tallest bar
+
+# Join with sig_contrasts to get species with sig effects
+sig_labels <- sig_contrasts %>%
+  mutate(label = "*") %>%  # You could do "**" or use p.value thresholds
+  left_join(y_positions, by = "Species")
+
+
+# Bracket coordinates: one row per species with a significant contrast
+brackets_df <- sig_labels %>%
+  mutate(x_start = 1,
+         x_end = 2,
+         y_bracket = y_pos - 0.02,   # place the bracket slightly below the asterisk
+         y_asterisk = y_pos)         # where the asterisk goes
+
+
+
+label_map <- c("Achillea" = "A. millefolium",
+    "Dephinium" = "D. barbeyi",
+    "Dugaldia" = "D. hoopesii",
+    "Erigeron" = "E. coulteri",
+    "Frageria" = "F. virginiana",
+    "Galium" = "G. boreale",
+    "Grass" = "Poaceae sp.",
+    "Lathyrus" = "L. laetivirens",
+    "Potentilla" = "P. gracilis",
+    "Pseudocymopsos" = "P. montanus",
+    "Senecio" = "S. serra",
+    "Teraxicum" = "T. officinale",
+    "ValerianaF" = "V. edulis (F)",
+    "ValerianaM" = "V. edulis (M)")
+
+
+ggplot(lsmeans1_Species_df2, aes(x = Snow, y = prob, fill=Snow))  +
+  geom_bar(stat = "identity", position = "dodge", color = "black") +
+  geom_errorbar(aes(ymin = prob - SE, ymax = prob + SE), 
+                width = 0.2, position = position_dodge(0.9)) +  # Error bars
+  facet_wrap(~Species,labeller = labeller(Species = label_map), scales = "free_x") +  # Creates separate plots per species
+  labs(
+       x = "", 
+       y = "Proportion of S. Exigua survived") + 
+  geom_segment(data = brackets_df,
+               aes(x = x_start, xend = x_end, y = y_bracket, yend = y_bracket),
+               inherit.aes = FALSE,
+               linewidth = 0.6) +
+   geom_text(data = sig_labels,
+            aes(x = 1.5, y = y_pos, label = label),  # x = 1.5 centers between 2 bars
+            inherit.aes = FALSE,
+            size = 6)+
+  theme_minimal() +
+  theme(axis.text.x = element_text(hjust = 0.5, vjust = 0.5, size = 14),  
+    axis.text.y = element_text(size = 14),  
+    axis.title.x = element_text(size = 16, face = "bold"),  
+    axis.title.y = element_text(size = 16, face = "bold"),  
+    strip.text = element_text(size = 14),
+    strip.background = element_rect(fill = "gray90", color = NA),
+    panel.grid.major = element_blank(),  
+    panel.grid.minor = element_blank(),  
+    panel.border = element_blank(),  
+    axis.line = element_line(color = "black"),
+    legend.position = "none")+  # Remove legend) +  # Rotate x-axis labels
+  scale_x_discrete(labels = c("Snow_C" = "Control",
+                              "Snow_M" = "Snowmelt"))+
+  scale_fill_manual(values = c("Snow_C" = "#BFD8B8",  
+                              "Snow_M" = "#BFD8B8")) 
+
+
+```
